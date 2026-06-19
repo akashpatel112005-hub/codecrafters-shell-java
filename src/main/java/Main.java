@@ -6,7 +6,11 @@ public class Main {
             System.out.print("$ ");
             System.out.flush();
             String input = sc.nextLine();
+            if (input.equals("exit")){
+                break;
+            }
             System.out.println(input + ": command not found");
         }
+        sc.close();
     }
 }
