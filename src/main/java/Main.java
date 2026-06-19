@@ -77,6 +77,7 @@ public class Main {
         List<String> args = new ArrayList<>();
         StringBuilder current = new StringBuilder();
         boolean inSingle = false;
+        boolean inDouble = false;
         for (int i = 0; i < input.length(); i++) {
             char c = input.charAt(i);
             if (inSingle) {
@@ -87,9 +88,20 @@ public class Main {
                     current.append(c);
                 }
             } 
+            else if (inDouble) {
+                if (c == '"') {
+                    inDouble = false;
+                } 
+                else {
+                    current.append(c);
+                }
+            } 
             else {
                 if (c == '\'') {
                     inSingle = true;
+                } 
+                else if (c == '"') {
+                    inDouble = true;
                 } 
                 else if (c == ' ') {
                     if (current.length() > 0) {
