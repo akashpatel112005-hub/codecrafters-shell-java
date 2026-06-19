@@ -10,6 +10,23 @@ import java.util.List;
 public class Main {
     static List<String> builtins = List.of("echo", "exit", "type", "pwd", "cd", "jobs");
 
+    static class Job {
+        int id;
+        long pid;
+        String cmd;
+        Process process;
+
+        Job(int id, long pid, String cmd, Process process) {
+            this.id = id;
+            this.pid = pid;
+            this.cmd = cmd;
+            this.process = process;
+        }
+    }
+
+    static List<Job> jobsList = new ArrayList<>();
+    static int jobIdCounter = 1;
+
     static class RawPrintStream extends PrintStream {
         public RawPrintStream(OutputStream out) {
             super(out, true);
@@ -178,6 +195,9 @@ public class Main {
                 if (cmd.equals("echo")) {
                     System.out.println(String.join(" ", parts.subList(1, parts.size())));
                 } else if (cmd.equals("jobs")) {
+                    for (Job j : jobsList) {
+                        System.out.println(String.format("[%d]+  %-24s%s", j.id, "Running", j.cmd));
+                    }
                 } else if (cmd.equals("type")) {
                     String typeCmd = parts.size() > 1 ? parts.get(1) : "";
                     if (builtins.contains(typeCmd)) {
@@ -204,7 +224,9 @@ public class Main {
                         
                         if (isBackground) {
                             Process p = pb.start();
-                            out.println("[1] " + p.pid());
+                            out.println("[" + jobIdCounter + "] " + p.pid());
+                            jobsList.add(new Job(jobIdCounter, p.pid(), cmdInput, p));
+                            jobIdCounter++;
                         } else {
                             Runtime.getRuntime().exec(new String[]{"sh", "-c", "stty sane </dev/tty"}).waitFor();
                             try {
@@ -254,7 +276,6 @@ public class Main {
         if (current.length() > 0) args.add(current.toString());
         return args;
     }
-
     private static File findInPath(String cmd) {
         String path = System.getenv("PATH");
         if (path == null) return null;
