@@ -16,6 +16,9 @@ public class Main {
             }
             else if (input.startsWith("cd ")){
                 String dir = input.substring(3).trim();
+                if (dir.equals("~")) {
+                    dir = System.getenv("HOME"); 
+                }
                 File file = new File(dir);
                 if (!file.isAbsolute()) {
                     file = new File(System.getProperty("user.dir"), dir);
