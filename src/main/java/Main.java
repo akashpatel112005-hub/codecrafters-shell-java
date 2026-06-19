@@ -7,6 +7,7 @@ public class Main {
             System.out.print("$ ");
             System.out.flush();
             String input = sc.nextLine().trim();
+
             if (input.equals("exit")){
                 break;
             } 
@@ -14,31 +15,46 @@ public class Main {
                 System.out.println(input.substring(5));
             } 
             else if (input.startsWith("type ")){
-                String cmd = input.substring(5);
+                String cmd = input.substring(5).trim();
                 if (cmd.equals("echo") || cmd.equals("exit") || cmd.equals("type")) {
                     System.out.println(cmd + " is a shell builtin");
                 } 
-                else {
-                    String path = System.getenv("PATH");
-                    String[] dirs = path.split(File.pathSeparator);
-                    boolean found = false;
-                    for (String dir : dirs) {
-                        File file = new File(dir, cmd);
-                        if (file.exists() && file.canExecute()) {
-                            System.out.println(cmd + " is " + file.getAbsolutePath());
-                            found = true;
-                            break;
-                        }
-                    }
-                    if (!found) {
+                else{
+                    File exec = findInPath(cmd);
+                    if (exec != null){
+                        System.out.println(cmd + " is " + exec.getAbsolutePath());
+                    } 
+                    else{
                         System.out.println(cmd + ": not found");
                     }
                 }
             } 
             else {
-                System.out.println(input + ": command not found");
+                String[] parts = input.split(" ");
+                File exec = findInPath(parts[0]);
+                if (exec != null) {
+                    ProcessBuilder pb = new ProcessBuilder(parts);
+                    pb.inheritIO();
+                    pb.environment().put("PATH", System.getenv("PATH"));
+                    Process process = pb.start();
+                    process.waitFor();
+                } 
+                else{
+                    System.out.println(parts[0] + ": command not found");
+                }
             }
         }
         sc.close();
+    }
+    private static File findInPath(String cmd) {
+        String path = System.getenv("PATH");
+        String[] dirs = path.split(File.pathSeparator);
+        for (String dir : dirs) {
+            File file = new File(dir, cmd);
+            if (file.exists() && file.canExecute()) {
+                return file;
+            }
+        }
+        return null;
     }
 }
