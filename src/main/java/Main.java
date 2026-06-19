@@ -2,7 +2,6 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Scanner;
-
 public class Main {
     public static void main(String[] args) throws Exception {
         Scanner sc = new Scanner(System.in);
@@ -14,10 +13,10 @@ public class Main {
             if (input.equals("exit")) {
                 break;
             } 
-            else if (input.equals("pwd")) {
+            else if (input.equals("pwd")){
                 System.out.println(System.getProperty("user.dir"));
             } 
-            else if (input.startsWith("cd ")) {
+            else if (input.startsWith("cd ")){
                 String dir = input.substring(3).trim();
                 if (dir.equals("~")) {
                     dir = System.getenv("HOME");
@@ -73,12 +72,12 @@ public class Main {
         }
         sc.close();
     }
-    private static List<String> parseArgs(String input) {
+    private static List<String> parseArgs(String input){
         List<String> args = new ArrayList<>();
         StringBuilder current = new StringBuilder();
         boolean inSingle = false;
         boolean inDouble = false;
-        for (int i = 0; i < input.length(); i++) {
+        for (int i = 0; i < input.length(); i++){
             char c = input.charAt(i);
             if (inSingle) {
                 if (c == '\'') {
@@ -97,7 +96,11 @@ public class Main {
                 }
             } 
             else {
-                if (c == '\'') {
+                if (c == '\\' && i + 1 < input.length()) {
+                    i++;
+                    current.append(input.charAt(i));
+                }
+                else if (c == '\'') {
                     inSingle = true;
                 } 
                 else if (c == '"') {
