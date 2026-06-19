@@ -161,6 +161,15 @@ public class Main {
                 }
                 
                 List<String> parts = parseArgs(cmdInput);
+                if (parts.isEmpty()) return;
+
+                boolean isBackground = false;
+                if (parts.get(parts.size() - 1).equals("&")) {
+                    isBackground = true;
+                    parts.remove(parts.size() - 1);
+                    if (parts.isEmpty()) return; 
+                }
+
                 String cmd = parts.get(0);
                 
                 if (redirectOutFile != null) System.setOut(new PrintStream(new FileOutputStream(redirectOutFile, appendOut)));
@@ -193,11 +202,16 @@ public class Main {
                         }
                         pb.environment().put("PATH", System.getenv("PATH") + File.pathSeparator + exec.getParent());
                         
-                        Runtime.getRuntime().exec(new String[]{"sh", "-c", "stty sane </dev/tty"}).waitFor();
-                        try {
-                            pb.start().waitFor();
-                        } finally {
-                            Runtime.getRuntime().exec(new String[]{"sh", "-c", "stty raw -echo </dev/tty"}).waitFor();
+                        if (isBackground) {
+                            Process p = pb.start();
+                            out.println("[1] " + p.pid());
+                        } else {
+                            Runtime.getRuntime().exec(new String[]{"sh", "-c", "stty sane </dev/tty"}).waitFor();
+                            try {
+                                pb.start().waitFor();
+                            } finally {
+                                Runtime.getRuntime().exec(new String[]{"sh", "-c", "stty raw -echo </dev/tty"}).waitFor();
+                            }
                         }
                     } else {
                         System.out.println(cmd + ": command not found");
