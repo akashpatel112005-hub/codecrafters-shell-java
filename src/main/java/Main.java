@@ -6,8 +6,10 @@ import java.io.PrintStream;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+
 public class Main {
     static List<String> builtins = List.of("echo", "exit", "type", "pwd", "cd", "jobs");
+
     static class RawPrintStream extends PrintStream {
         public RawPrintStream(OutputStream out) {
             super(out, true);
@@ -21,6 +23,7 @@ public class Main {
             print("\r\n");
         }
     }
+
     public static void main(String[] args) throws Exception {
         Runtime.getRuntime().exec(new String[]{"sh", "-c", "stty raw -echo </dev/tty"}).waitFor();
         FileInputStream tty = new FileInputStream("/dev/tty");
@@ -70,6 +73,7 @@ public class Main {
             Runtime.getRuntime().exec(new String[]{"sh", "-c", "stty sane </dev/tty"}).waitFor();
         }
     }
+
     private static List<String> getCompletions(String prefix) {
         List<String> matches = new ArrayList<>();
         for (String b : builtins) {
@@ -94,6 +98,7 @@ public class Main {
         Collections.sort(matches);
         return matches;
     }
+
     private static void handleInput(String input, PrintStream out) throws Exception {
         PrintStream originalOut = System.out;
         PrintStream originalErr = System.err;
@@ -125,7 +130,6 @@ public class Main {
                 else if (input.contains(" > ")) { String[] s = input.split(" > ", 2); cmdInput = s[0]; redirectOutFile = s[1].trim(); }
                 List<String> parts = parseArgs(cmdInput);
                 String cmd = parts.get(0);
-
                 if (redirectOutFile != null) System.setOut(new RawPrintStream(new FileOutputStream(redirectOutFile, appendOut)));
                 if (redirectErrFile != null) System.setErr(new PrintStream(new FileOutputStream(redirectErrFile, appendErr)));
                 if (cmd.equals("echo")) {
@@ -155,6 +159,8 @@ public class Main {
                         }
                         pb.environment().put("PATH", System.getenv("PATH") + File.pathSeparator + exec.getParent());
                         pb.start().waitFor();
+                        out.print("\r");
+                        out.flush();
                     } else {
                         System.out.println(cmd + ": command not found");
                     }
@@ -167,6 +173,7 @@ public class Main {
             System.setErr(originalErr);
         }
     }
+
     private static List<String> parseArgs(String input) {
         List<String> args = new ArrayList<>();
         StringBuilder current = new StringBuilder();
@@ -194,6 +201,7 @@ public class Main {
         if (current.length() > 0) args.add(current.toString());
         return args;
     }
+
     private static File findInPath(String cmd) {
         String path = System.getenv("PATH");
         if (path == null) return null;
