@@ -195,8 +195,15 @@ public class Main {
                 if (cmd.equals("echo")) {
                     System.out.println(String.join(" ", parts.subList(1, parts.size())));
                 } else if (cmd.equals("jobs")) {
-                    for (Job j : jobsList) {
-                        System.out.println(String.format("[%d]+  %-24s%s", j.id, "Running", j.cmd));
+                    for (int i = 0; i < jobsList.size(); i++) {
+                        Job j = jobsList.get(i);
+                        char marker = ' ';
+                        if (i == jobsList.size() - 1) {
+                            marker = '+';
+                        } else if (i == jobsList.size() - 2) {
+                            marker = '-';
+                        }
+                        System.out.println(String.format("[%d]%c  %-24s%s", j.id, marker, "Running", j.cmd));
                     }
                 } else if (cmd.equals("type")) {
                     String typeCmd = parts.size() > 1 ? parts.get(1) : "";
