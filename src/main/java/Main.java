@@ -35,27 +35,37 @@ public class Main {
                 }
             } 
             else {
-                String redirectFile = null;
+                String redirectOutFile = null;
+                String redirectErrFile = null;
                 String cmdInput = input;
 
-                if (input.contains(" 1> ")) {
+                if (input.contains(" 2> ")) {
+                    String[] split = input.split(" 2> ", 2);
+                    cmdInput = split[0];
+                    redirectErrFile = split[1].trim();
+                }
+                else if (input.contains(" 1> ")) {
                     String[] split = input.split(" 1> ", 2);
                     cmdInput = split[0];
-                    redirectFile = split[1].trim();
+                    redirectOutFile = split[1].trim();
                 } 
                 else if (input.contains(" > ")) {
                     String[] split = input.split(" > ", 2);
                     cmdInput = split[0];
-                    redirectFile = split[1].trim();
+                    redirectOutFile = split[1].trim();
                 }
 
                 List<String> parts = parseArgs(cmdInput);
                 String cmd = parts.get(0);
 
                 PrintStream originalOut = System.out;
-                if (redirectFile != null) {
-                    PrintStream fileOut = new PrintStream(new FileOutputStream(redirectFile, false));
-                    System.setOut(fileOut);
+                PrintStream originalErr = System.err;
+
+                if (redirectOutFile != null) {
+                    System.setOut(new PrintStream(new FileOutputStream(redirectOutFile, false)));
+                }
+                if (redirectErrFile != null) {
+                    System.setErr(new PrintStream(new FileOutputStream(redirectErrFile, false)));
                 }
 
                 if (cmd.equals("echo")) {
@@ -82,8 +92,11 @@ public class Main {
                     if (exec != null) {
                         ProcessBuilder pb = new ProcessBuilder(parts);
                         pb.inheritIO();
-                        if (redirectFile != null) {
-                            pb.redirectOutput(new File(redirectFile));
+                        if (redirectOutFile != null) {
+                            pb.redirectOutput(new File(redirectOutFile));
+                        }
+                        if (redirectErrFile != null) {
+                            pb.redirectError(new File(redirectErrFile));
                         }
                         pb.environment().put("PATH", System.getenv("PATH") + File.pathSeparator + exec.getParent());
                         Process process = pb.start();
@@ -94,10 +107,10 @@ public class Main {
                     }
                 }
 
-                if (redirectFile != null) {
-                    System.out.flush();
-                    System.setOut(originalOut);
-                }
+                System.out.flush();
+                System.err.flush();
+                System.setOut(originalOut);
+                System.setErr(originalErr);
             }
         }
         sc.close();
