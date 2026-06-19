@@ -12,10 +12,10 @@ public class Main {
             System.out.flush();
             String input = sc.nextLine().trim();
             if (input.isEmpty()) continue;
-            if (input.equals("exit")) {
+            if (input.equals("exit")){
                 break;
             } 
-            else if (input.equals("pwd")) {
+            else if (input.equals("pwd")){
                 System.out.println(System.getProperty("user.dir"));
             } 
             else if (input.startsWith("cd ")) {
@@ -37,12 +37,24 @@ public class Main {
             else {
                 String redirectOutFile = null;
                 String redirectErrFile = null;
+                boolean appendOut = false;
                 String cmdInput = input;
-
                 if (input.contains(" 2> ")) {
                     String[] split = input.split(" 2> ", 2);
                     cmdInput = split[0];
                     redirectErrFile = split[1].trim();
+                }
+                else if (input.contains(" 1>> ")){
+                    String[] split = input.split(" 1>> ", 2);
+                    cmdInput = split[0];
+                    redirectOutFile = split[1].trim();
+                    appendOut = true;
+                }
+                else if (input.contains(" >> ")) {
+                    String[] split = input.split(" >> ", 2);
+                    cmdInput = split[0];
+                    redirectOutFile = split[1].trim();
+                    appendOut = true;
                 }
                 else if (input.contains(" 1> ")) {
                     String[] split = input.split(" 1> ", 2);
@@ -62,7 +74,7 @@ public class Main {
                 PrintStream originalErr = System.err;
 
                 if (redirectOutFile != null) {
-                    System.setOut(new PrintStream(new FileOutputStream(redirectOutFile, false)));
+                    System.setOut(new PrintStream(new FileOutputStream(redirectOutFile, appendOut)));
                 }
                 if (redirectErrFile != null) {
                     System.setErr(new PrintStream(new FileOutputStream(redirectErrFile, false)));
@@ -93,7 +105,12 @@ public class Main {
                         ProcessBuilder pb = new ProcessBuilder(parts);
                         pb.inheritIO();
                         if (redirectOutFile != null) {
-                            pb.redirectOutput(new File(redirectOutFile));
+                            if (appendOut) {
+                                pb.redirectOutput(ProcessBuilder.Redirect.appendTo(new File(redirectOutFile)));
+                            } 
+                            else {
+                                pb.redirectOutput(new File(redirectOutFile));
+                            }
                         }
                         if (redirectErrFile != null) {
                             pb.redirectError(new File(redirectErrFile));
@@ -106,7 +123,6 @@ public class Main {
                         System.out.println(cmd + ": command not found");
                     }
                 }
-
                 System.out.flush();
                 System.err.flush();
                 System.setOut(originalOut);
