@@ -17,9 +17,12 @@ public class Main {
             else if (input.startsWith("cd ")){
                 String dir = input.substring(3).trim();
                 File file = new File(dir);
+                if (!file.isAbsolute()) {
+                    file = new File(System.getProperty("user.dir"), dir);
+                }
                 if (file.exists() && file.isDirectory()) {
                     System.setProperty("user.dir", file.getCanonicalPath());
-                }              
+                }
                 else {
                     System.out.println("cd: " + dir + ": No such file or directory");
                 }
