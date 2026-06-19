@@ -14,10 +14,12 @@ public class Main {
         public RawPrintStream(OutputStream out) {
             super(out, true);
         }
+
         @Override
         public void println(String x) {
             print(x + "\r\n");
         }
+
         @Override
         public void println() {
             print("\r\n");
@@ -29,11 +31,13 @@ public class Main {
         FileInputStream tty = new FileInputStream("/dev/tty");
         PrintStream out = new RawPrintStream(new FileOutputStream("/dev/tty"));
         StringBuilder line = new StringBuilder();
+        
         try {
             while (true) {
                 out.print("$ ");
                 out.flush();
                 line.setLength(0);
+                
                 while (true) {
                     int ch = tty.read();
                     if (ch == '\r' || ch == '\n') {
@@ -64,6 +68,7 @@ public class Main {
                         line.append((char) ch);
                     }
                 }
+                
                 String input = line.toString().trim();
                 if (input.isEmpty()) continue;
                 if (input.equals("exit")) break;
@@ -79,6 +84,7 @@ public class Main {
         for (String b : builtins) {
             if (b.startsWith(prefix)) matches.add(b);
         }
+        
         String path = System.getenv("PATH");
         if (path != null) {
             for (String dir : path.split(File.pathSeparator)) {
@@ -103,6 +109,7 @@ public class Main {
         PrintStream originalOut = System.out;
         PrintStream originalErr = System.err;
         System.setOut(out);
+        
         try {
             if (input.equals("pwd")) {
                 System.out.println(System.getProperty("user.dir"));
@@ -111,6 +118,7 @@ public class Main {
                 if (dir.equals("~")) dir = System.getenv("HOME");
                 File file = new File(dir);
                 if (!file.isAbsolute()) file = new File(System.getProperty("user.dir"), dir);
+                
                 if (file.exists() && file.isDirectory()) {
                     System.setProperty("user.dir", file.getCanonicalPath());
                 } else {
@@ -122,16 +130,42 @@ public class Main {
                 boolean appendOut = false;
                 boolean appendErr = false;
                 String cmdInput = input;
-                if (input.contains(" 2>> ")) { String[] s = input.split(" 2>> ", 2); cmdInput = s[0]; redirectErrFile = s[1].trim(); appendErr = true; }
-                else if (input.contains(" 2> ")) { String[] s = input.split(" 2> ", 2); cmdInput = s[0]; redirectErrFile = s[1].trim(); }
-                else if (input.contains(" 1>> ")) { String[] s = input.split(" 1>> ", 2); cmdInput = s[0]; redirectOutFile = s[1].trim(); appendOut = true; }
-                else if (input.contains(" >> ")) { String[] s = input.split(" >> ", 2); cmdInput = s[0]; redirectOutFile = s[1].trim(); appendOut = true; }
-                else if (input.contains(" 1> ")) { String[] s = input.split(" 1> ", 2); cmdInput = s[0]; redirectOutFile = s[1].trim(); }
-                else if (input.contains(" > ")) { String[] s = input.split(" > ", 2); cmdInput = s[0]; redirectOutFile = s[1].trim(); }
+                
+                if (input.contains(" 2>> ")) { 
+                    String[] s = input.split(" 2>> ", 2); 
+                    cmdInput = s[0]; 
+                    redirectErrFile = s[1].trim(); 
+                    appendErr = true; 
+                } else if (input.contains(" 2> ")) { 
+                    String[] s = input.split(" 2> ", 2); 
+                    cmdInput = s[0]; 
+                    redirectErrFile = s[1].trim(); 
+                } else if (input.contains(" 1>> ")) { 
+                    String[] s = input.split(" 1>> ", 2); 
+                    cmdInput = s[0]; 
+                    redirectOutFile = s[1].trim(); 
+                    appendOut = true; 
+                } else if (input.contains(" >> ")) { 
+                    String[] s = input.split(" >> ", 2); 
+                    cmdInput = s[0]; 
+                    redirectOutFile = s[1].trim(); 
+                    appendOut = true; 
+                } else if (input.contains(" 1> ")) { 
+                    String[] s = input.split(" 1> ", 2); 
+                    cmdInput = s[0]; 
+                    redirectOutFile = s[1].trim(); 
+                } else if (input.contains(" > ")) { 
+                    String[] s = input.split(" > ", 2); 
+                    cmdInput = s[0]; 
+                    redirectOutFile = s[1].trim(); 
+                }
+                
                 List<String> parts = parseArgs(cmdInput);
                 String cmd = parts.get(0);
-                if (redirectOutFile != null) System.setOut(new RawPrintStream(new FileOutputStream(redirectOutFile, appendOut)));
+                
+                if (redirectOutFile != null) System.setOut(new PrintStream(new FileOutputStream(redirectOutFile, appendOut)));
                 if (redirectErrFile != null) System.setErr(new PrintStream(new FileOutputStream(redirectErrFile, appendErr)));
+                
                 if (cmd.equals("echo")) {
                     System.out.println(String.join(" ", parts.subList(1, parts.size())));
                 } else if (cmd.equals("jobs")) {
@@ -158,9 +192,13 @@ public class Main {
                             else pb.redirectError(new File(redirectErrFile));
                         }
                         pb.environment().put("PATH", System.getenv("PATH") + File.pathSeparator + exec.getParent());
-                        pb.start().waitFor();
-                        out.print("\r");
-                        out.flush();
+                        
+                        Runtime.getRuntime().exec(new String[]{"sh", "-c", "stty sane </dev/tty"}).waitFor();
+                        try {
+                            pb.start().waitFor();
+                        } finally {
+                            Runtime.getRuntime().exec(new String[]{"sh", "-c", "stty raw -echo </dev/tty"}).waitFor();
+                        }
                     } else {
                         System.out.println(cmd + ": command not found");
                     }
@@ -178,6 +216,7 @@ public class Main {
         List<String> args = new ArrayList<>();
         StringBuilder current = new StringBuilder();
         boolean inSingle = false, inDouble = false;
+        
         for (int i = 0; i < input.length(); i++) {
             char c = input.charAt(i);
             if (inSingle) {
