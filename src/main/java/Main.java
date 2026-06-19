@@ -12,7 +12,7 @@ public class Main {
             System.out.flush();
             String input = sc.nextLine().trim();
             if (input.isEmpty()) continue;
-            if (input.equals("exit")){
+            if (input.equals("exit")) {
                 break;
             } 
             else if (input.equals("pwd")){
@@ -38,13 +38,20 @@ public class Main {
                 String redirectOutFile = null;
                 String redirectErrFile = null;
                 boolean appendOut = false;
+                boolean appendErr = false;
                 String cmdInput = input;
-                if (input.contains(" 2> ")) {
+                if (input.contains(" 2>> ")){
+                    String[] split = input.split(" 2>> ", 2);
+                    cmdInput = split[0];
+                    redirectErrFile = split[1].trim();
+                    appendErr = true;
+                }
+                else if (input.contains(" 2> ")) {
                     String[] split = input.split(" 2> ", 2);
                     cmdInput = split[0];
                     redirectErrFile = split[1].trim();
                 }
-                else if (input.contains(" 1>> ")){
+                else if (input.contains(" 1>> ")) {
                     String[] split = input.split(" 1>> ", 2);
                     cmdInput = split[0];
                     redirectOutFile = split[1].trim();
@@ -60,26 +67,22 @@ public class Main {
                     String[] split = input.split(" 1> ", 2);
                     cmdInput = split[0];
                     redirectOutFile = split[1].trim();
-                } 
+                }
                 else if (input.contains(" > ")) {
                     String[] split = input.split(" > ", 2);
                     cmdInput = split[0];
                     redirectOutFile = split[1].trim();
                 }
-
                 List<String> parts = parseArgs(cmdInput);
                 String cmd = parts.get(0);
-
                 PrintStream originalOut = System.out;
                 PrintStream originalErr = System.err;
-
                 if (redirectOutFile != null) {
                     System.setOut(new PrintStream(new FileOutputStream(redirectOutFile, appendOut)));
                 }
                 if (redirectErrFile != null) {
-                    System.setErr(new PrintStream(new FileOutputStream(redirectErrFile, false)));
+                    System.setErr(new PrintStream(new FileOutputStream(redirectErrFile, appendErr)));
                 }
-
                 if (cmd.equals("echo")) {
                     List<String> echoArgs = parts.subList(1, parts.size());
                     System.out.println(String.join(" ", echoArgs));
@@ -113,7 +116,12 @@ public class Main {
                             }
                         }
                         if (redirectErrFile != null) {
-                            pb.redirectError(new File(redirectErrFile));
+                            if (appendErr) {
+                                pb.redirectError(ProcessBuilder.Redirect.appendTo(new File(redirectErrFile)));
+                            } 
+                            else {
+                                pb.redirectError(new File(redirectErrFile));
+                            }
                         }
                         pb.environment().put("PATH", System.getenv("PATH") + File.pathSeparator + exec.getParent());
                         Process process = pb.start();
