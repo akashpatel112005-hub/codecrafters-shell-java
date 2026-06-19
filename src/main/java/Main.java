@@ -10,6 +10,7 @@ public class Main {
             System.out.print("$ ");
             System.out.flush();
             String input = sc.nextLine().trim();
+            if (input.isEmpty()) continue;
             if (input.equals("exit")) {
                 break;
             } 
@@ -31,7 +32,8 @@ public class Main {
                 else {
                     System.out.println("cd: " + dir + ": No such file or directory");
                 }
-            } else {
+            } 
+            else {
                 List<String> parts = parseArgs(input);
                 String cmd = parts.get(0);
 
@@ -48,7 +50,8 @@ public class Main {
                         File exec = findInPath(typeCmd);
                         if (exec != null) {
                             System.out.println(typeCmd + " is " + exec.getAbsolutePath());
-                        } else {
+                        } 
+                        else {
                             System.out.println(typeCmd + ": not found");
                         }
                     }
@@ -56,10 +59,9 @@ public class Main {
                 else {
                     File exec = findInPath(cmd);
                     if (exec != null) {
-                        parts.set(0, exec.getAbsolutePath());
                         ProcessBuilder pb = new ProcessBuilder(parts);
                         pb.inheritIO();
-                        pb.environment().put("PATH", System.getenv("PATH"));
+                        pb.environment().put("PATH", System.getenv("PATH") + File.pathSeparator + exec.getParent());
                         Process process = pb.start();
                         process.waitFor();
                     } 
@@ -107,6 +109,7 @@ public class Main {
     }
     private static File findInPath(String cmd) {
         String path = System.getenv("PATH");
+        if (path == null) return null;
         String[] dirs = path.split(File.pathSeparator);
         for (String dir : dirs) {
             File file = new File(dir, cmd);
