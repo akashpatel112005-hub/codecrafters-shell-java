@@ -1,5 +1,8 @@
 import java.io.File;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Scanner;
+
 public class Main {
     public static void main(String[] args) throws Exception {
         Scanner sc = new Scanner(System.in);
@@ -7,17 +10,16 @@ public class Main {
             System.out.print("$ ");
             System.out.flush();
             String input = sc.nextLine().trim();
-
-            if (input.equals("exit")){
+            if (input.equals("exit")) {
                 break;
-            }
-            else if (input.equals("pwd")){
+            } 
+            else if (input.equals("pwd")) {
                 System.out.println(System.getProperty("user.dir"));
-            }
-            else if (input.startsWith("cd ")){
+            } 
+            else if (input.startsWith("cd ")) {
                 String dir = input.substring(3).trim();
                 if (dir.equals("~")) {
-                    dir = System.getenv("HOME"); 
+                    dir = System.getenv("HOME");
                 }
                 File file = new File(dir);
                 if (!file.isAbsolute()) {
@@ -25,45 +27,83 @@ public class Main {
                 }
                 if (file.exists() && file.isDirectory()) {
                     System.setProperty("user.dir", file.getCanonicalPath());
-                }
+                } 
                 else {
                     System.out.println("cd: " + dir + ": No such file or directory");
                 }
-            }
-            else if (input.startsWith("echo ")){
-                System.out.println(input.substring(5));
-            } 
-            else if (input.startsWith("type ")){
-                String cmd = input.substring(5).trim();
-                if (cmd.equals("echo") || cmd.equals("exit") || cmd.equals("type") || cmd.equals("pwd") || cmd.equals("cd")) {
-                    System.out.println(cmd + " is a shell builtin");
+            } else {
+                List<String> parts = parseArgs(input);
+                String cmd = parts.get(0);
+
+                if (cmd.equals("echo")) {
+                    List<String> echoArgs = parts.subList(1, parts.size());
+                    System.out.println(String.join(" ", echoArgs));
                 } 
-                else{
-                    File exec = findInPath(cmd);
-                    if (exec != null){
-                        System.out.println(cmd + " is " + exec.getAbsolutePath());
+                else if (cmd.equals("type")) {
+                    String typeCmd = parts.get(1);
+                    if (typeCmd.equals("echo") || typeCmd.equals("exit") || typeCmd.equals("type") || typeCmd.equals("pwd") || typeCmd.equals("cd")) {
+                        System.out.println(typeCmd + " is a shell builtin");
                     } 
-                    else{
-                        System.out.println(cmd + ": not found");
+                    else {
+                        File exec = findInPath(typeCmd);
+                        if (exec != null) {
+                            System.out.println(typeCmd + " is " + exec.getAbsolutePath());
+                        } else {
+                            System.out.println(typeCmd + ": not found");
+                        }
                     }
-                }
-            } 
-            else {
-                String[] parts = input.split(" ");
-                File exec = findInPath(parts[0]);
-                if (exec != null) {
-                    ProcessBuilder pb = new ProcessBuilder(parts);
-                    pb.inheritIO();
-                    pb.environment().put("PATH", System.getenv("PATH"));
-                    Process process = pb.start();
-                    process.waitFor();
                 } 
-                else{
-                    System.out.println(parts[0] + ": command not found");
+                else {
+                    File exec = findInPath(cmd);
+                    if (exec != null) {
+                        parts.set(0, exec.getAbsolutePath());
+                        ProcessBuilder pb = new ProcessBuilder(parts);
+                        pb.inheritIO();
+                        pb.environment().put("PATH", System.getenv("PATH"));
+                        Process process = pb.start();
+                        process.waitFor();
+                    } 
+                    else {
+                        System.out.println(cmd + ": command not found");
+                    }
                 }
             }
         }
         sc.close();
+    }
+    private static List<String> parseArgs(String input) {
+        List<String> args = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        boolean inSingle = false;
+        for (int i = 0; i < input.length(); i++) {
+            char c = input.charAt(i);
+            if (inSingle) {
+                if (c == '\'') {
+                    inSingle = false;
+                } 
+                else {
+                    current.append(c);
+                }
+            } 
+            else {
+                if (c == '\'') {
+                    inSingle = true;
+                } 
+                else if (c == ' ') {
+                    if (current.length() > 0) {
+                        args.add(current.toString());
+                        current.setLength(0);
+                    }
+                } 
+                else {
+                    current.append(c);
+                }
+            }
+        }
+        if (current.length() > 0) {
+            args.add(current.toString());
+        }
+        return args;
     }
     private static File findInPath(String cmd) {
         String path = System.getenv("PATH");
