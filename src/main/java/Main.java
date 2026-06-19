@@ -1,27 +1,36 @@
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.OutputStream;
 import java.io.PrintStream;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 public class Main {
     static List<String> builtins = List.of("echo", "exit", "type", "pwd", "cd", "jobs");
+    static class RawPrintStream extends PrintStream {
+        public RawPrintStream(OutputStream out) {
+            super(out, true);
+        }
+        @Override
+        public void println(String x) {
+            print(x + "\r\n");
+        }
+        @Override
+        public void println() {
+            print("\r\n");
+        }
+    }
     public static void main(String[] args) throws Exception {
-        // Set terminal to raw mode
         Runtime.getRuntime().exec(new String[]{"sh", "-c", "stty raw -echo </dev/tty"}).waitFor();
-
         FileInputStream tty = new FileInputStream("/dev/tty");
-        PrintStream out = new PrintStream(new FileOutputStream("/dev/tty"));
-
+        PrintStream out = new RawPrintStream(new FileOutputStream("/dev/tty"));
         StringBuilder line = new StringBuilder();
-
         try {
             while (true) {
                 out.print("$ ");
                 out.flush();
                 line.setLength(0);
-
                 while (true) {
                     int ch = tty.read();
                     if (ch == '\r' || ch == '\n') {
@@ -32,14 +41,10 @@ public class Main {
                         String prefix = line.toString();
                         List<String> matches = getCompletions(prefix);
                         if (matches.size() == 1) {
-                            String completion = matches.get(0);
-                            String rest = completion.substring(prefix.length()) + " ";
+                            String rest = matches.get(0).substring(prefix.length()) + " ";
                             out.print(rest);
                             out.flush();
                             line.append(rest);
-                        } else if (matches.size() > 1) {
-                            out.print("\007");
-                            out.flush();
                         } else {
                             out.print("\007");
                             out.flush();
@@ -48,7 +53,7 @@ public class Main {
                         out.print("\r\n");
                         out.flush();
                         break;
-                    } else if (ch == 4) { 
+                    } else if (ch == 4) {
                         return;
                     } else {
                         out.print((char) ch);
@@ -56,17 +61,15 @@ public class Main {
                         line.append((char) ch);
                     }
                 }
-
                 String input = line.toString().trim();
                 if (input.isEmpty()) continue;
-                handleInput(input, out);
                 if (input.equals("exit")) break;
+                handleInput(input, out);
             }
         } finally {
             Runtime.getRuntime().exec(new String[]{"sh", "-c", "stty sane </dev/tty"}).waitFor();
         }
     }
-
     private static List<String> getCompletions(String prefix) {
         List<String> matches = new ArrayList<>();
         for (String b : builtins) {
@@ -80,10 +83,8 @@ public class Main {
                     File[] files = d.listFiles();
                     if (files != null) {
                         for (File f : files) {
-                            if (f.canExecute() && f.getName().startsWith(prefix)) {
-                                if (!matches.contains(f.getName())) {
-                                    matches.add(f.getName());
-                                }
+                            if (f.canExecute() && f.getName().startsWith(prefix) && !matches.contains(f.getName())) {
+                                matches.add(f.getName());
                             }
                         }
                     }
@@ -93,19 +94,15 @@ public class Main {
         Collections.sort(matches);
         return matches;
     }
-
     private static void handleInput(String input, PrintStream out) throws Exception {
         PrintStream originalOut = System.out;
         PrintStream originalErr = System.err;
         System.setOut(out);
-
         try {
-            if (input.equals("exit")) {
-                return;
-            } else if (input.equals("pwd")) {
+            if (input.equals("pwd")) {
                 System.out.println(System.getProperty("user.dir"));
-            } else if (input.startsWith("cd ")) {
-                String dir = input.substring(3).trim();
+            } else if (input.startsWith("cd ") || input.equals("cd")) {
+                String dir = input.length() > 3 ? input.substring(3).trim() : "~";
                 if (dir.equals("~")) dir = System.getenv("HOME");
                 File file = new File(dir);
                 if (!file.isAbsolute()) file = new File(System.getProperty("user.dir"), dir);
@@ -120,25 +117,22 @@ public class Main {
                 boolean appendOut = false;
                 boolean appendErr = false;
                 String cmdInput = input;
-
                 if (input.contains(" 2>> ")) { String[] s = input.split(" 2>> ", 2); cmdInput = s[0]; redirectErrFile = s[1].trim(); appendErr = true; }
                 else if (input.contains(" 2> ")) { String[] s = input.split(" 2> ", 2); cmdInput = s[0]; redirectErrFile = s[1].trim(); }
                 else if (input.contains(" 1>> ")) { String[] s = input.split(" 1>> ", 2); cmdInput = s[0]; redirectOutFile = s[1].trim(); appendOut = true; }
                 else if (input.contains(" >> ")) { String[] s = input.split(" >> ", 2); cmdInput = s[0]; redirectOutFile = s[1].trim(); appendOut = true; }
                 else if (input.contains(" 1> ")) { String[] s = input.split(" 1> ", 2); cmdInput = s[0]; redirectOutFile = s[1].trim(); }
                 else if (input.contains(" > ")) { String[] s = input.split(" > ", 2); cmdInput = s[0]; redirectOutFile = s[1].trim(); }
-
                 List<String> parts = parseArgs(cmdInput);
                 String cmd = parts.get(0);
 
-                if (redirectOutFile != null) System.setOut(new PrintStream(new FileOutputStream(redirectOutFile, appendOut)));
+                if (redirectOutFile != null) System.setOut(new RawPrintStream(new FileOutputStream(redirectOutFile, appendOut)));
                 if (redirectErrFile != null) System.setErr(new PrintStream(new FileOutputStream(redirectErrFile, appendErr)));
-
                 if (cmd.equals("echo")) {
                     System.out.println(String.join(" ", parts.subList(1, parts.size())));
                 } else if (cmd.equals("jobs")) {
                 } else if (cmd.equals("type")) {
-                    String typeCmd = parts.get(1);
+                    String typeCmd = parts.size() > 1 ? parts.get(1) : "";
                     if (builtins.contains(typeCmd)) {
                         System.out.println(typeCmd + " is a shell builtin");
                     } else {
@@ -165,7 +159,6 @@ public class Main {
                         System.out.println(cmd + ": command not found");
                     }
                 }
-
                 System.out.flush();
                 System.err.flush();
             }
@@ -174,7 +167,6 @@ public class Main {
             System.setErr(originalErr);
         }
     }
-
     private static List<String> parseArgs(String input) {
         List<String> args = new ArrayList<>();
         StringBuilder current = new StringBuilder();
@@ -202,7 +194,6 @@ public class Main {
         if (current.length() > 0) args.add(current.toString());
         return args;
     }
-
     private static File findInPath(String cmd) {
         String path = System.getenv("PATH");
         if (path == null) return null;
