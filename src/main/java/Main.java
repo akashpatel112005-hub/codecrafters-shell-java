@@ -1,4 +1,6 @@
 import java.io.File;
+import java.io.FileOutputStream;
+import java.io.PrintStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Scanner;
@@ -33,8 +35,28 @@ public class Main {
                 }
             } 
             else {
-                List<String> parts = parseArgs(input);
+                String redirectFile = null;
+                String cmdInput = input;
+
+                if (input.contains(" 1> ")) {
+                    String[] split = input.split(" 1> ", 2);
+                    cmdInput = split[0];
+                    redirectFile = split[1].trim();
+                } 
+                else if (input.contains(" > ")) {
+                    String[] split = input.split(" > ", 2);
+                    cmdInput = split[0];
+                    redirectFile = split[1].trim();
+                }
+
+                List<String> parts = parseArgs(cmdInput);
                 String cmd = parts.get(0);
+
+                PrintStream originalOut = System.out;
+                if (redirectFile != null) {
+                    PrintStream fileOut = new PrintStream(new FileOutputStream(redirectFile, false));
+                    System.setOut(fileOut);
+                }
 
                 if (cmd.equals("echo")) {
                     List<String> echoArgs = parts.subList(1, parts.size());
@@ -60,6 +82,9 @@ public class Main {
                     if (exec != null) {
                         ProcessBuilder pb = new ProcessBuilder(parts);
                         pb.inheritIO();
+                        if (redirectFile != null) {
+                            pb.redirectOutput(new File(redirectFile));
+                        }
                         pb.environment().put("PATH", System.getenv("PATH") + File.pathSeparator + exec.getParent());
                         Process process = pb.start();
                         process.waitFor();
@@ -67,6 +92,11 @@ public class Main {
                     else {
                         System.out.println(cmd + ": command not found");
                     }
+                }
+
+                if (redirectFile != null) {
+                    System.out.flush();
+                    System.setOut(originalOut);
                 }
             }
         }
