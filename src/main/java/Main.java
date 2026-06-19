@@ -12,13 +12,13 @@ public class Main {
             System.out.flush();
             String input = sc.nextLine().trim();
             if (input.isEmpty()) continue;
-            if (input.equals("exit")) {
+            if (input.equals("exit")){
                 break;
             } 
             else if (input.equals("pwd")){
                 System.out.println(System.getProperty("user.dir"));
             } 
-            else if (input.startsWith("cd ")) {
+            else if (input.startsWith("cd ")){
                 String dir = input.substring(3).trim();
                 if (dir.equals("~")) {
                     dir = System.getenv("HOME");
@@ -40,7 +40,7 @@ public class Main {
                 boolean appendOut = false;
                 boolean appendErr = false;
                 String cmdInput = input;
-                if (input.contains(" 2>> ")){
+                if (input.contains(" 2>> ")) {
                     String[] split = input.split(" 2>> ", 2);
                     cmdInput = split[0];
                     redirectErrFile = split[1].trim();
@@ -86,10 +86,12 @@ public class Main {
                 if (cmd.equals("echo")) {
                     List<String> echoArgs = parts.subList(1, parts.size());
                     System.out.println(String.join(" ", echoArgs));
-                } 
+                }
+                else if (cmd.equals("jobs")){
+                }
                 else if (cmd.equals("type")) {
                     String typeCmd = parts.get(1);
-                    if (typeCmd.equals("echo") || typeCmd.equals("exit") || typeCmd.equals("type") || typeCmd.equals("pwd") || typeCmd.equals("cd")) {
+                    if (typeCmd.equals("echo") || typeCmd.equals("exit") || typeCmd.equals("type") || typeCmd.equals("pwd") || typeCmd.equals("cd") || typeCmd.equals("jobs")) {
                         System.out.println(typeCmd + " is a shell builtin");
                     } 
                     else {
