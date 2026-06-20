@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 public class Main {
     static List<String> builtins = List.of("echo", "exit", "type", "pwd", "cd", "jobs");
+
     static class Job {
         int id;
         long pid;
@@ -230,109 +231,124 @@ public class Main {
             if (pipelineStrs.size() > 1) {
                 InputStream prevOut = null;
                 List<Process> externalProcesses = new ArrayList<>();
+                boolean saneSet = false;
                 
-                for (int i = 0; i < pipelineStrs.size(); i++) {
-                    String pCmd = pipelineStrs.get(i).trim();
-                    if (pCmd.isEmpty()) continue;
-                    
-                    String redirectOutFile = null;
-                    String redirectErrFile = null;
-                    boolean appendOut = false;
-                    boolean appendErr = false;
-                    String cmdInput = pCmd;
-                    
-                    if (cmdInput.contains(" 2>> ")) { String[] s = cmdInput.split(" 2>> ", 2); cmdInput = s[0]; redirectErrFile = s[1].trim(); appendErr = true; }
-                    else if (cmdInput.contains(" 2> ")) { String[] s = cmdInput.split(" 2> ", 2); cmdInput = s[0]; redirectErrFile = s[1].trim(); }
-                    else if (cmdInput.contains(" 1>> ")) { String[] s = cmdInput.split(" 1>> ", 2); cmdInput = s[0]; redirectOutFile = s[1].trim(); appendOut = true; }
-                    else if (cmdInput.contains(" >> ")) { String[] s = cmdInput.split(" >> ", 2); cmdInput = s[0]; redirectOutFile = s[1].trim(); appendOut = true; }
-                    else if (cmdInput.contains(" 1> ")) { String[] s = cmdInput.split(" 1> ", 2); cmdInput = s[0]; redirectOutFile = s[1].trim(); }
-                    else if (cmdInput.contains(" > ")) { String[] s = cmdInput.split(" > ", 2); cmdInput = s[0]; redirectOutFile = s[1].trim(); }
-                    
-                    List<String> parts = parseArgs(cmdInput);
-                    if (parts.isEmpty()) continue;
-                    
-                    String cmdName = parts.get(0);
-                    boolean isBuiltin = builtins.contains(cmdName);
-                    
-                    if (isBuiltin) {
-                        if (prevOut != null) {
-                            try { prevOut.close(); } catch (Exception e) {}
-                        }
-                        
-                        ByteArrayOutputStream baos = null;
-                        PrintStream currentOut = System.out;
-                        PrintStream currentErr = System.err;
-                        
-                        if (i < pipelineStrs.size() - 1) {
-                            baos = new ByteArrayOutputStream();
-                            System.setOut(new PrintStream(baos));
-                        } else if (redirectOutFile != null) {
-                            System.setOut(new PrintStream(new FileOutputStream(redirectOutFile, appendOut)));
-                        }
-                        
-                        if (redirectErrFile != null) {
-                            System.setErr(new PrintStream(new FileOutputStream(redirectErrFile, appendErr)));
-                        }
-
-                        executeBuiltin(cmdName, parts, cmdInput);
-                        
-                        System.setOut(currentOut);
-                        System.setErr(currentErr);
-                        
-                        if (baos != null) prevOut = new ByteArrayInputStream(baos.toByteArray());
-                        else prevOut = null;
-                        
-                    } else {
-                        File exec = findInPath(cmdName);
-                        if (exec == null) {
-                            System.out.println(cmdName + ": command not found");
-                            return;
-                        }
-                        
-                        ProcessBuilder pb = new ProcessBuilder(parts);
-                        pb.environment().put("PATH", System.getenv("PATH") + File.pathSeparator + exec.getParent());
-                        
-                        if (redirectErrFile != null) pb.redirectError(appendErr ? ProcessBuilder.Redirect.appendTo(new File(redirectErrFile)) : ProcessBuilder.Redirect.to(new File(redirectErrFile)));
-                        else pb.redirectError(ProcessBuilder.Redirect.INHERIT);
-                        
-                        if (i == 0) pb.redirectInput(ProcessBuilder.Redirect.INHERIT);
-                        else pb.redirectInput(ProcessBuilder.Redirect.PIPE);
-                        
-                        if (i == pipelineStrs.size() - 1) {
-                            if (redirectOutFile != null) pb.redirectOutput(appendOut ? ProcessBuilder.Redirect.appendTo(new File(redirectOutFile)) : ProcessBuilder.Redirect.to(new File(redirectOutFile)));
-                            else pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
-                        } else {
-                            pb.redirectOutput(ProcessBuilder.Redirect.PIPE);
-                        }
-                        
-                        Process p = pb.start();
-                        
-                        if (i > 0 && prevOut != null) {
-                            InputStream finalPrevOut = prevOut;
-                            OutputStream pout = p.getOutputStream();
-                            new Thread(() -> {
-                                try { finalPrevOut.transferTo(pout); pout.close(); } catch (Exception e) {}
-                            }).start();
-                        } else if (i > 0) {
-                            p.getOutputStream().close();
-                        }
-                        
-                        prevOut = p.getInputStream();
-                        externalProcesses.add(p);
-                        
-                        if (i == pipelineStrs.size() - 1 && isBackground) {
-                            int nextJobId = 1;
-                            for (Job j : jobsList) if (j.id >= nextJobId) nextJobId = j.id + 1;
-                            System.out.println("[" + nextJobId + "] " + p.pid());
-                            jobsList.add(new Job(nextJobId, p.pid(), input, p));
-                        }
-                    }
+                if (!isBackground) {
+                    Runtime.getRuntime().exec(new String[]{"sh", "-c", "stty sane </dev/tty"}).waitFor();
+                    saneSet = true;
                 }
                 
-                if (!isBackground && !externalProcesses.isEmpty()) {
-                    Runtime.getRuntime().exec(new String[]{"sh", "-c", "stty sane </dev/tty"}).waitFor();
-                    try { externalProcesses.get(externalProcesses.size() - 1).waitFor(); } 
-                    finally { Runtime.getRuntime().exec(new String[]{"sh", "-c", "stty raw -echo </dev/tty"}).waitFor(); }
+                try {
+                    for (int i = 0; i < pipelineStrs.size(); i++) {
+                        String pCmd = pipelineStrs.get(i).trim();
+                        if (pCmd.isEmpty()) continue;
+                        
+                        String redirectOutFile = null;
+                        String redirectErrFile = null;
+                        boolean appendOut = false;
+                        boolean appendErr = false;
+                        String cmdInput = pCmd;
+                        
+                        if (cmdInput.contains(" 2>> ")) { String[] s = cmdInput.split(" 2>> ", 2); cmdInput = s[0]; redirectErrFile = s[1].trim(); appendErr = true; }
+                        else if (cmdInput.contains(" 2> ")) { String[] s = cmdInput.split(" 2> ", 2); cmdInput = s[0]; redirectErrFile = s[1].trim(); }
+                        else if (cmdInput.contains(" 1>> ")) { String[] s = cmdInput.split(" 1>> ", 2); cmdInput = s[0]; redirectOutFile = s[1].trim(); appendOut = true; }
+                        else if (cmdInput.contains(" >> ")) { String[] s = cmdInput.split(" >> ", 2); cmdInput = s[0]; redirectOutFile = s[1].trim(); appendOut = true; }
+                        else if (cmdInput.contains(" 1> ")) { String[] s = cmdInput.split(" 1> ", 2); cmdInput = s[0]; redirectOutFile = s[1].trim(); }
+                        else if (cmdInput.contains(" > ")) { String[] s = cmdInput.split(" > ", 2); cmdInput = s[0]; redirectOutFile = s[1].trim(); }
+                        
+                        List<String> parts = parseArgs(cmdInput);
+                        if (parts.isEmpty()) continue;
+                        
+                        String cmdName = parts.get(0);
+                        boolean isBuiltin = builtins.contains(cmdName);
+                        
+                        if (isBuiltin) {
+                            if (prevOut != null) {
+                                try { prevOut.close(); } catch (Exception e) {}
+                            }
+                            
+                            ByteArrayOutputStream baos = null;
+                            PrintStream currentOut = System.out;
+                            PrintStream currentErr = System.err;
+                            
+                            if (i < pipelineStrs.size() - 1) {
+                                baos = new ByteArrayOutputStream();
+                                System.setOut(new PrintStream(baos));
+                            } else if (redirectOutFile != null) {
+                                System.setOut(new PrintStream(new FileOutputStream(redirectOutFile, appendOut)));
+                            }
+                            
+                            if (redirectErrFile != null) {
+                                System.setErr(new PrintStream(new FileOutputStream(redirectErrFile, appendErr)));
+                            }
+
+                            executeBuiltin(cmdName, parts, cmdInput);
+                            System.out.flush();
+                            System.err.flush();
+                            
+                            System.setOut(currentOut);
+                            System.setErr(currentErr);
+                            
+                            if (baos != null) prevOut = new ByteArrayInputStream(baos.toByteArray());
+                            else prevOut = null;
+                            
+                        } else {
+                            File exec = findInPath(cmdName);
+                            if (exec == null) {
+                                System.out.println(cmdName + ": command not found");
+                                return;
+                            }
+                            
+                            ProcessBuilder pb = new ProcessBuilder(parts);
+                            pb.environment().put("PATH", System.getenv("PATH") + File.pathSeparator + exec.getParent());
+                            
+                            if (redirectErrFile != null) pb.redirectError(appendErr ? ProcessBuilder.Redirect.appendTo(new File(redirectErrFile)) : ProcessBuilder.Redirect.to(new File(redirectErrFile)));
+                            else pb.redirectError(ProcessBuilder.Redirect.INHERIT);
+                            
+                            if (i == 0) pb.redirectInput(ProcessBuilder.Redirect.INHERIT);
+                            else pb.redirectInput(ProcessBuilder.Redirect.PIPE);
+                            
+                            if (i == pipelineStrs.size() - 1) {
+                                if (redirectOutFile != null) pb.redirectOutput(appendOut ? ProcessBuilder.Redirect.appendTo(new File(redirectOutFile)) : ProcessBuilder.Redirect.to(new File(redirectOutFile)));
+                                else pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
+                            } else {
+                                pb.redirectOutput(ProcessBuilder.Redirect.PIPE);
+                            }
+                            
+                            Process p = pb.start();
+                            
+                            if (i > 0 && prevOut != null) {
+                                InputStream finalPrevOut = prevOut;
+                                OutputStream pout = p.getOutputStream();
+                                new Thread(() -> {
+                                    try { finalPrevOut.transferTo(pout); pout.close(); } catch (Exception e) {}
+                                }).start();
+                            } else if (i > 0) {
+                                p.getOutputStream().close();
+                            }
+                            
+                            prevOut = p.getInputStream();
+                            externalProcesses.add(p);
+                            
+                            if (i == pipelineStrs.size() - 1 && isBackground) {
+                                int nextJobId = 1;
+                                for (Job j : jobsList) if (j.id >= nextJobId) nextJobId = j.id + 1;
+                                System.out.println("[" + nextJobId + "] " + p.pid());
+                                jobsList.add(new Job(nextJobId, p.pid(), input, p));
+                            }
+                        }
+                    }
+                    
+                    if (!isBackground && !externalProcesses.isEmpty()) {
+                        for (Process p : externalProcesses) {
+                            p.waitFor();
+                        }
+                    }
+                } finally {
+                    if (saneSet) {
+                        Thread.sleep(20);
+                        Runtime.getRuntime().exec(new String[]{"sh", "-c", "stty raw -echo </dev/tty"}).waitFor();
+                    }
                 }
             } else {
                 String pCmd = pipelineStrs.get(0).trim();
@@ -362,6 +378,8 @@ public class Main {
                 
                 if (isBuiltin) {
                     executeBuiltin(cmdName, parts, cmdInput);
+                    System.out.flush();
+                    System.err.flush();
                 } else {
                     File exec = findInPath(cmdName);
                     if (exec == null) {
@@ -384,8 +402,12 @@ public class Main {
                         jobsList.add(new Job(nextJobId, p.pid(), cmdInput, p));
                     } else {
                         Runtime.getRuntime().exec(new String[]{"sh", "-c", "stty sane </dev/tty"}).waitFor();
-                        try { pb.start().waitFor(); } 
-                        finally { Runtime.getRuntime().exec(new String[]{"sh", "-c", "stty raw -echo </dev/tty"}).waitFor(); }
+                        try { 
+                            pb.start().waitFor(); 
+                        } finally { 
+                            Thread.sleep(20);
+                            Runtime.getRuntime().exec(new String[]{"sh", "-c", "stty raw -echo </dev/tty"}).waitFor(); 
+                        }
                     }
                 }
             }
