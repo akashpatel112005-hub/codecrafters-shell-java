@@ -6,10 +6,8 @@ import java.io.PrintStream;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-
 public class Main {
     static List<String> builtins = List.of("echo", "exit", "type", "pwd", "cd", "jobs");
-
     static class Job {
         int id;
         long pid;
@@ -23,7 +21,6 @@ public class Main {
             this.process = process;
         }
     }
-
     static List<Job> jobsList = new ArrayList<>();
     static int jobIdCounter = 1;
 
@@ -195,6 +192,8 @@ public class Main {
                 if (cmd.equals("echo")) {
                     System.out.println(String.join(" ", parts.subList(1, parts.size())));
                 } else if (cmd.equals("jobs")) {
+                    List<Job> completedJobs = new ArrayList<>();
+                    
                     for (int i = 0; i < jobsList.size(); i++) {
                         Job j = jobsList.get(i);
                         char marker = ' ';
@@ -203,8 +202,21 @@ public class Main {
                         } else if (i == jobsList.size() - 2) {
                             marker = '-';
                         }
-                        System.out.println(String.format("[%d]%c  %-24s%s", j.id, marker, "Running", j.cmd));
+                        
+                        if (j.process.isAlive()) {
+                            System.out.println(String.format("[%d]%c  %-24s%s", j.id, marker, "Running", j.cmd));
+                        } else {
+                            String doneCmd = j.cmd.trim();
+                            if (doneCmd.endsWith("&")) {
+                                doneCmd = doneCmd.substring(0, doneCmd.length() - 1).trim();
+                            }
+                            System.out.println(String.format("[%d]%c  %-24s%s", j.id, marker, "Done", doneCmd));
+                            completedJobs.add(j);
+                        }
                     }
+                    
+                    jobsList.removeAll(completedJobs);
+                    
                 } else if (cmd.equals("type")) {
                     String typeCmd = parts.size() > 1 ? parts.get(1) : "";
                     if (builtins.contains(typeCmd)) {
