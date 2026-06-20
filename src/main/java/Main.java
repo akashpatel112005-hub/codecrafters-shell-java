@@ -6,6 +6,7 @@ import java.io.PrintStream;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 public class Main {
     static List<String> builtins = List.of("echo", "exit", "type", "pwd", "cd", "jobs");
 
@@ -22,6 +23,7 @@ public class Main {
             this.process = process;
         }
     }
+
     static List<Job> jobsList = new ArrayList<>();
     static int jobIdCounter = 1;
 
@@ -49,7 +51,6 @@ public class Main {
         
         try {
             while (true) {
-                // Reap background jobs automatically before each prompt
                 checkAndReapJobs(out);
 
                 out.print("$ ");
@@ -103,7 +104,14 @@ public class Main {
         for (int i = 0; i < jobsList.size(); i++) {
             Job j = jobsList.get(i);
             
-            if (!j.process.isAlive()) {
+            boolean isDone = !j.process.isAlive();
+            if (!isDone) {
+                try {
+                    isDone = j.process.waitFor(10, TimeUnit.MILLISECONDS);
+                } catch (InterruptedException e) {}
+            }
+            
+            if (isDone) {
                 char marker = ' ';
                 if (i == jobsList.size() - 1) {
                     marker = '+';
@@ -115,12 +123,16 @@ public class Main {
                 if (doneCmd.endsWith("&")) {
                     doneCmd = doneCmd.substring(0, doneCmd.length() - 1).trim();
                 }
+                // Cleansed of NBSP characters
                 out.println(String.format("[%d]%c  %-24s%s", j.id, marker, "Done", doneCmd));
                 completedJobs.add(j);
             }
         }
         
         jobsList.removeAll(completedJobs);
+        if (jobsList.isEmpty()) {
+            jobIdCounter = 1;
+        }
     }
 
     private static List<String> getCompletions(String prefix) {
@@ -232,20 +244,31 @@ public class Main {
                         } else if (i == jobsList.size() - 2) {
                             marker = '-';
                         }
+                        boolean isDone = !j.process.isAlive();
+                        if (!isDone) {
+                            try {
+                                isDone = j.process.waitFor(10, TimeUnit.MILLISECONDS);
+                            } catch (InterruptedException e) {}
+                        }
                         
-                        if (j.process.isAlive()) {
+                        if (!isDone) {
+                            // Cleansed of NBSP characters
                             System.out.println(String.format("[%d]%c  %-24s%s", j.id, marker, "Running", j.cmd));
                         } else {
                             String doneCmd = j.cmd.trim();
                             if (doneCmd.endsWith("&")) {
                                 doneCmd = doneCmd.substring(0, doneCmd.length() - 1).trim();
                             }
+                            // Cleansed of NBSP characters
                             System.out.println(String.format("[%d]%c  %-24s%s", j.id, marker, "Done", doneCmd));
                             completedJobs.add(j);
                         }
                     }
                     
                     jobsList.removeAll(completedJobs);
+                    if (jobsList.isEmpty()) {
+                        jobIdCounter = 1;
+                    }
                     
                 } else if (cmd.equals("type")) {
                     String typeCmd = parts.size() > 1 ? parts.get(1) : "";
@@ -296,6 +319,7 @@ public class Main {
             System.setErr(originalErr);
         }
     }
+
     private static List<String> parseArgs(String input) {
         List<String> args = new ArrayList<>();
         StringBuilder current = new StringBuilder();
