@@ -8,6 +8,7 @@ import java.util.Collections;
 import java.util.List;
 public class Main {
     static List<String> builtins = List.of("echo", "exit", "type", "pwd", "cd", "jobs");
+
     static class Job {
         int id;
         long pid;
@@ -48,6 +49,9 @@ public class Main {
         
         try {
             while (true) {
+                // Reap background jobs automatically before each prompt
+                checkAndReapJobs(out);
+
                 out.print("$ ");
                 out.flush();
                 line.setLength(0);
@@ -91,6 +95,32 @@ public class Main {
         } finally {
             Runtime.getRuntime().exec(new String[]{"sh", "-c", "stty sane </dev/tty"}).waitFor();
         }
+    }
+
+    private static void checkAndReapJobs(PrintStream out) {
+        List<Job> completedJobs = new ArrayList<>();
+        
+        for (int i = 0; i < jobsList.size(); i++) {
+            Job j = jobsList.get(i);
+            
+            if (!j.process.isAlive()) {
+                char marker = ' ';
+                if (i == jobsList.size() - 1) {
+                    marker = '+';
+                } else if (i == jobsList.size() - 2) {
+                    marker = '-';
+                }
+                
+                String doneCmd = j.cmd.trim();
+                if (doneCmd.endsWith("&")) {
+                    doneCmd = doneCmd.substring(0, doneCmd.length() - 1).trim();
+                }
+                out.println(String.format("[%d]%c  %-24s%s", j.id, marker, "Done", doneCmd));
+                completedJobs.add(j);
+            }
+        }
+        
+        jobsList.removeAll(completedJobs);
     }
 
     private static List<String> getCompletions(String prefix) {
@@ -266,7 +296,6 @@ public class Main {
             System.setErr(originalErr);
         }
     }
-
     private static List<String> parseArgs(String input) {
         List<String> args = new ArrayList<>();
         StringBuilder current = new StringBuilder();
