@@ -12,7 +12,6 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 public class Main {
     static List<String> builtins = List.of("echo", "exit", "type", "pwd", "cd", "jobs");
-
     static class Job {
         int id;
         long pid;
@@ -229,14 +228,98 @@ public class Main {
             }
             
             if (pipelineStrs.size() > 1) {
-                InputStream prevOut = null;
-                List<Process> externalProcesses = new ArrayList<>();
+                boolean hasBuiltin = false;
+                for (String pCmd : pipelineStrs) {
+                    String clean = pCmd.trim();
+                    if (clean.contains(" 2>> ")) clean = clean.split(" 2>> ", 2)[0];
+                    else if (clean.contains(" 2> ")) clean = clean.split(" 2> ", 2)[0];
+                    else if (clean.contains(" 1>> ")) clean = clean.split(" 1>> ", 2)[0];
+                    else if (clean.contains(" >> ")) clean = clean.split(" >> ", 2)[0];
+                    else if (clean.contains(" 1> ")) clean = clean.split(" 1> ", 2)[0];
+                    else if (clean.contains(" > ")) clean = clean.split(" > ", 2)[0];
+                    
+                    List<String> parts = parseArgs(clean);
+                    if (!parts.isEmpty() && builtins.contains(parts.get(0))) {
+                        hasBuiltin = true;
+                        break;
+                    }
+                }
+
                 boolean saneSet = false;
-                
                 if (!isBackground) {
                     Runtime.getRuntime().exec(new String[]{"sh", "-c", "stty sane </dev/tty"}).waitFor();
                     saneSet = true;
                 }
+
+                if (!hasBuiltin) {
+                    List<ProcessBuilder> builders = new ArrayList<>();
+                    try {
+                        for (int i = 0; i < pipelineStrs.size(); i++) {
+                            String pCmd = pipelineStrs.get(i).trim();
+                            if (pCmd.isEmpty()) continue;
+                            
+                            String redirectOutFile = null;
+                            String redirectErrFile = null;
+                            boolean appendOut = false;
+                            boolean appendErr = false;
+                            String cmdInput = pCmd;
+                            
+                            if (cmdInput.contains(" 2>> ")) { String[] s = cmdInput.split(" 2>> ", 2); cmdInput = s[0]; redirectErrFile = s[1].trim(); appendErr = true; }
+                            else if (cmdInput.contains(" 2> ")) { String[] s = cmdInput.split(" 2> ", 2); cmdInput = s[0]; redirectErrFile = s[1].trim(); }
+                            else if (cmdInput.contains(" 1>> ")) { String[] s = cmdInput.split(" 1>> ", 2); cmdInput = s[0]; redirectOutFile = s[1].trim(); appendOut = true; }
+                            else if (cmdInput.contains(" >> ")) { String[] s = cmdInput.split(" >> ", 2); cmdInput = s[0]; redirectOutFile = s[1].trim(); appendOut = true; }
+                            else if (cmdInput.contains(" 1> ")) { String[] s = cmdInput.split(" 1> ", 2); cmdInput = s[0]; redirectOutFile = s[1].trim(); }
+                            else if (cmdInput.contains(" > ")) { String[] s = cmdInput.split(" > ", 2); cmdInput = s[0]; redirectOutFile = s[1].trim(); }
+                            
+                            List<String> parts = parseArgs(cmdInput);
+                            if (parts.isEmpty()) continue;
+                            
+                            File exec = findInPath(parts.get(0));
+                            if (exec == null) {
+                                System.out.println(parts.get(0) + ": command not found");
+                                return;
+                            }
+                            
+                            ProcessBuilder pb = new ProcessBuilder(parts);
+                            pb.environment().put("PATH", System.getenv("PATH") + File.pathSeparator + exec.getParent());
+                            
+                            if (redirectErrFile != null) pb.redirectError(appendErr ? ProcessBuilder.Redirect.appendTo(new File(redirectErrFile)) : ProcessBuilder.Redirect.to(new File(redirectErrFile)));
+                            else pb.redirectError(ProcessBuilder.Redirect.INHERIT);
+                            
+                            if (i == 0) pb.redirectInput(ProcessBuilder.Redirect.INHERIT);
+                            
+                            if (i == pipelineStrs.size() - 1) {
+                                if (redirectOutFile != null) pb.redirectOutput(appendOut ? ProcessBuilder.Redirect.appendTo(new File(redirectOutFile)) : ProcessBuilder.Redirect.to(new File(redirectOutFile)));
+                                else pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
+                            }
+                            
+                            builders.add(pb);
+                        }
+                        
+                        if (builders.isEmpty()) return;
+                        
+                        List<Process> processes = ProcessBuilder.startPipeline(builders);
+                        Process lastProcess = processes.get(processes.size() - 1);
+                        
+                        if (isBackground) {
+                            int nextJobId = 1;
+                            for (Job j : jobsList) if (j.id >= nextJobId) nextJobId = j.id + 1;
+                            System.out.println("[" + nextJobId + "] " + lastProcess.pid());
+                            jobsList.add(new Job(nextJobId, lastProcess.pid(), input, lastProcess));
+                        } else {
+                            lastProcess.waitFor();
+                        }
+                    } finally {
+                        if (saneSet) {
+                            Thread.sleep(20);
+                            Runtime.getRuntime().exec(new String[]{"sh", "-c", "stty raw -echo </dev/tty"}).waitFor();
+                        }
+                    }
+                    return;
+                }
+
+                InputStream prevOut = null;
+                List<Process> externalProcesses = new ArrayList<>();
                 
                 try {
                     for (int i = 0; i < pipelineStrs.size(); i++) {
@@ -321,7 +404,15 @@ public class Main {
                                 InputStream finalPrevOut = prevOut;
                                 OutputStream pout = p.getOutputStream();
                                 new Thread(() -> {
-                                    try { finalPrevOut.transferTo(pout); pout.close(); } catch (Exception e) {}
+                                    try { 
+                                        byte[] buffer = new byte[8192];
+                                        int read;
+                                        while ((read = finalPrevOut.read(buffer)) != -1) {
+                                            pout.write(buffer, 0, read);
+                                            pout.flush();
+                                        }
+                                        pout.close(); 
+                                    } catch (Exception e) {}
                                 }).start();
                             } else if (i > 0) {
                                 p.getOutputStream().close();
