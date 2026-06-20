@@ -25,9 +25,7 @@ public class Main {
             this.process = process;
         }
     }
-
     static List<Job> jobsList = new ArrayList<>();
-
     static class RawPrintStream extends PrintStream {
         public RawPrintStream(OutputStream out) {
             super(out, true);
@@ -307,7 +305,9 @@ public class Main {
                             System.out.println("[" + nextJobId + "] " + lastProcess.pid());
                             jobsList.add(new Job(nextJobId, lastProcess.pid(), input, lastProcess));
                         } else {
-                            lastProcess.waitFor();
+                            for (Process p : processes) {
+                                p.waitFor();
+                            }
                         }
                     } finally {
                         if (saneSet) {
@@ -411,8 +411,11 @@ public class Main {
                                             pout.write(buffer, 0, read);
                                             pout.flush();
                                         }
-                                        pout.close(); 
-                                    } catch (Exception e) {}
+                                    } catch (Exception e) {
+                                    } finally {
+                                        try { finalPrevOut.close(); } catch (Exception e) {}
+                                        try { pout.close(); } catch (Exception e) {}
+                                    }
                                 }).start();
                             } else if (i > 0) {
                                 p.getOutputStream().close();
