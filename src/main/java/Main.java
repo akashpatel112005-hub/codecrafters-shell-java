@@ -23,9 +23,7 @@ public class Main {
             this.process = process;
         }
     }
-
     static List<Job> jobsList = new ArrayList<>();
-    static int jobIdCounter = 1;
 
     static class RawPrintStream extends PrintStream {
         public RawPrintStream(OutputStream out) {
@@ -42,7 +40,6 @@ public class Main {
             print("\r\n");
         }
     }
-
     public static void main(String[] args) throws Exception {
         Runtime.getRuntime().exec(new String[]{"sh", "-c", "stty raw -echo </dev/tty"}).waitFor();
         FileInputStream tty = new FileInputStream("/dev/tty");
@@ -123,16 +120,12 @@ public class Main {
                 if (doneCmd.endsWith("&")) {
                     doneCmd = doneCmd.substring(0, doneCmd.length() - 1).trim();
                 }
-                // Cleansed of NBSP characters
                 out.println(String.format("[%d]%c  %-24s%s", j.id, marker, "Done", doneCmd));
                 completedJobs.add(j);
             }
         }
         
         jobsList.removeAll(completedJobs);
-        if (jobsList.isEmpty()) {
-            jobIdCounter = 1;
-        }
     }
 
     private static List<String> getCompletions(String prefix) {
@@ -252,23 +245,18 @@ public class Main {
                         }
                         
                         if (!isDone) {
-                            // Cleansed of NBSP characters
                             System.out.println(String.format("[%d]%c  %-24s%s", j.id, marker, "Running", j.cmd));
                         } else {
                             String doneCmd = j.cmd.trim();
                             if (doneCmd.endsWith("&")) {
                                 doneCmd = doneCmd.substring(0, doneCmd.length() - 1).trim();
                             }
-                            // Cleansed of NBSP characters
                             System.out.println(String.format("[%d]%c  %-24s%s", j.id, marker, "Done", doneCmd));
                             completedJobs.add(j);
                         }
                     }
                     
                     jobsList.removeAll(completedJobs);
-                    if (jobsList.isEmpty()) {
-                        jobIdCounter = 1;
-                    }
                     
                 } else if (cmd.equals("type")) {
                     String typeCmd = parts.size() > 1 ? parts.get(1) : "";
@@ -295,10 +283,16 @@ public class Main {
                         pb.environment().put("PATH", System.getenv("PATH") + File.pathSeparator + exec.getParent());
                         
                         if (isBackground) {
+                            int nextJobId = 1;
+                            for (Job j : jobsList) {
+                                if (j.id >= nextJobId) {
+                                    nextJobId = j.id + 1;
+                                }
+                            }
+                            
                             Process p = pb.start();
-                            out.println("[" + jobIdCounter + "] " + p.pid());
-                            jobsList.add(new Job(jobIdCounter, p.pid(), cmdInput, p));
-                            jobIdCounter++;
+                            out.println("[" + nextJobId + "] " + p.pid());
+                            jobsList.add(new Job(nextJobId, p.pid(), cmdInput, p));
                         } else {
                             Runtime.getRuntime().exec(new String[]{"sh", "-c", "stty sane </dev/tty"}).waitFor();
                             try {
