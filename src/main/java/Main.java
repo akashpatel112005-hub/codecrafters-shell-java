@@ -23,6 +23,7 @@ public class Main {
             this.process = process;
         }
     }
+
     static List<Job> jobsList = new ArrayList<>();
 
     static class RawPrintStream extends PrintStream {
@@ -40,6 +41,7 @@ public class Main {
             print("\r\n");
         }
     }
+
     public static void main(String[] args) throws Exception {
         Runtime.getRuntime().exec(new String[]{"sh", "-c", "stty raw -echo </dev/tty"}).waitFor();
         FileInputStream tty = new FileInputStream("/dev/tty");
@@ -174,6 +176,107 @@ public class Main {
                     System.out.println("cd: " + dir + ": No such file or directory");
                 }
             } else {
+                
+                List<String> pipelineStrs = splitPipeline(input);
+                if (pipelineStrs.size() > 1) {
+                    boolean isBackground = false;
+                    String lastCmdStr = pipelineStrs.get(pipelineStrs.size() - 1).trim();
+                    if (lastCmdStr.endsWith("&")) {
+                        isBackground = true;
+                        lastCmdStr = lastCmdStr.substring(0, lastCmdStr.length() - 1).trim();
+                        pipelineStrs.set(pipelineStrs.size() - 1, lastCmdStr);
+                    }
+                    
+                    List<ProcessBuilder> builders = new ArrayList<>();
+                    
+                    for (int i = 0; i < pipelineStrs.size(); i++) {
+                        String pCmd = pipelineStrs.get(i).trim();
+                        if (pCmd.isEmpty()) continue;
+                        
+                        String redirectOutFile = null;
+                        String redirectErrFile = null;
+                        boolean appendOut = false;
+                        boolean appendErr = false;
+                        String cmdInput = pCmd;
+                        
+                        if (cmdInput.contains(" 2>> ")) { 
+                            String[] s = cmdInput.split(" 2>> ", 2); 
+                            cmdInput = s[0]; redirectErrFile = s[1].trim(); appendErr = true; 
+                        } else if (cmdInput.contains(" 2> ")) { 
+                            String[] s = cmdInput.split(" 2> ", 2); 
+                            cmdInput = s[0]; redirectErrFile = s[1].trim(); 
+                        } else if (cmdInput.contains(" 1>> ")) { 
+                            String[] s = cmdInput.split(" 1>> ", 2); 
+                            cmdInput = s[0]; redirectOutFile = s[1].trim(); appendOut = true; 
+                        } else if (cmdInput.contains(" >> ")) { 
+                            String[] s = cmdInput.split(" >> ", 2); 
+                            cmdInput = s[0]; redirectOutFile = s[1].trim(); appendOut = true; 
+                        } else if (cmdInput.contains(" 1> ")) { 
+                            String[] s = cmdInput.split(" 1> ", 2); 
+                            cmdInput = s[0]; redirectOutFile = s[1].trim(); 
+                        } else if (cmdInput.contains(" > ")) { 
+                            String[] s = cmdInput.split(" > ", 2); 
+                            cmdInput = s[0]; redirectOutFile = s[1].trim(); 
+                        }
+                        
+                        List<String> parts = parseArgs(cmdInput);
+                        if (parts.isEmpty()) return;
+                        
+                        String cmdName = parts.get(0);
+                        File exec = findInPath(cmdName);
+                        if (exec == null) {
+                            System.out.println(cmdName + ": command not found");
+                            return;
+                        }
+                        
+                        ProcessBuilder pb = new ProcessBuilder(parts);
+                        pb.environment().put("PATH", System.getenv("PATH") + File.pathSeparator + exec.getParent());
+                        
+                        if (redirectErrFile != null) {
+                            pb.redirectError(appendErr ? ProcessBuilder.Redirect.appendTo(new File(redirectErrFile)) : ProcessBuilder.Redirect.to(new File(redirectErrFile)));
+                        } else {
+                            pb.redirectError(ProcessBuilder.Redirect.INHERIT);
+                        }
+                        
+                        if (i == 0) pb.redirectInput(ProcessBuilder.Redirect.INHERIT);
+                        
+                        if (i == pipelineStrs.size() - 1) {
+                            if (redirectOutFile != null) {
+                                pb.redirectOutput(appendOut ? ProcessBuilder.Redirect.appendTo(new File(redirectOutFile)) : ProcessBuilder.Redirect.to(new File(redirectOutFile)));
+                            } else {
+                                pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
+                            }
+                        }
+                        
+                        builders.add(pb);
+                    }
+                    
+                    if (builders.isEmpty()) return;
+                    
+                    if (isBackground) {
+                        int nextJobId = 1;
+                        for (Job j : jobsList) {
+                            if (j.id >= nextJobId) nextJobId = j.id + 1;
+                        }
+                        
+                        List<Process> processes = ProcessBuilder.startPipeline(builders);
+                        Process lastProcess = processes.get(processes.size() - 1);
+                        
+                        out.println("[" + nextJobId + "] " + lastProcess.pid());
+                        jobsList.add(new Job(nextJobId, lastProcess.pid(), input, lastProcess));
+                    } else {
+                        Runtime.getRuntime().exec(new String[]{"sh", "-c", "stty sane </dev/tty"}).waitFor();
+                        try {
+                            List<Process> processes = ProcessBuilder.startPipeline(builders);
+                            Process lastProcess = processes.get(processes.size() - 1);
+                            lastProcess.waitFor();
+                        } finally {
+                            Runtime.getRuntime().exec(new String[]{"sh", "-c", "stty raw -echo </dev/tty"}).waitFor();
+                        }
+                    }
+                    return; 
+                }
+
                 String redirectOutFile = null;
                 String redirectErrFile = null;
                 boolean appendOut = false;
@@ -182,31 +285,22 @@ public class Main {
                 
                 if (input.contains(" 2>> ")) { 
                     String[] s = input.split(" 2>> ", 2); 
-                    cmdInput = s[0]; 
-                    redirectErrFile = s[1].trim(); 
-                    appendErr = true; 
+                    cmdInput = s[0]; redirectErrFile = s[1].trim(); appendErr = true; 
                 } else if (input.contains(" 2> ")) { 
                     String[] s = input.split(" 2> ", 2); 
-                    cmdInput = s[0]; 
-                    redirectErrFile = s[1].trim(); 
+                    cmdInput = s[0]; redirectErrFile = s[1].trim(); 
                 } else if (input.contains(" 1>> ")) { 
                     String[] s = input.split(" 1>> ", 2); 
-                    cmdInput = s[0]; 
-                    redirectOutFile = s[1].trim(); 
-                    appendOut = true; 
+                    cmdInput = s[0]; redirectOutFile = s[1].trim(); appendOut = true; 
                 } else if (input.contains(" >> ")) { 
                     String[] s = input.split(" >> ", 2); 
-                    cmdInput = s[0]; 
-                    redirectOutFile = s[1].trim(); 
-                    appendOut = true; 
+                    cmdInput = s[0]; redirectOutFile = s[1].trim(); appendOut = true; 
                 } else if (input.contains(" 1> ")) { 
                     String[] s = input.split(" 1> ", 2); 
-                    cmdInput = s[0]; 
-                    redirectOutFile = s[1].trim(); 
+                    cmdInput = s[0]; redirectOutFile = s[1].trim(); 
                 } else if (input.contains(" > ")) { 
                     String[] s = input.split(" > ", 2); 
-                    cmdInput = s[0]; 
-                    redirectOutFile = s[1].trim(); 
+                    cmdInput = s[0]; redirectOutFile = s[1].trim(); 
                 }
                 
                 List<String> parts = parseArgs(cmdInput);
@@ -312,6 +406,51 @@ public class Main {
             System.setOut(originalOut);
             System.setErr(originalErr);
         }
+    }
+
+    private static List<String> splitPipeline(String input) {
+        List<String> commands = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        boolean inSingle = false, inDouble = false;
+        
+        for (int i = 0; i < input.length(); i++) {
+            char c = input.charAt(i);
+            if (inSingle) {
+                if (c == '\'') inSingle = false;
+                current.append(c);
+            } else if (inDouble) {
+                if (c == '"') inDouble = false;
+                else if (c == '\\' && i + 1 < input.length()) {
+                    char next = input.charAt(i + 1);
+                    if (next == '"' || next == '\\') { 
+                        current.append(c); 
+                        current.append(next); 
+                        i++; 
+                        continue; 
+                    }
+                }
+                current.append(c);
+            } else {
+                if (c == '\\' && i + 1 < input.length()) { 
+                    current.append(c); 
+                    current.append(input.charAt(i+1)); 
+                    i++; 
+                } else if (c == '\'') { 
+                    inSingle = true; 
+                    current.append(c); 
+                } else if (c == '"') { 
+                    inDouble = true; 
+                    current.append(c); 
+                } else if (c == '|') { 
+                    commands.add(current.toString()); 
+                    current.setLength(0); 
+                } else { 
+                    current.append(c); 
+                }
+            }
+        }
+        if (current.length() > 0) commands.add(current.toString());
+        return commands;
     }
 
     private static List<String> parseArgs(String input) {
